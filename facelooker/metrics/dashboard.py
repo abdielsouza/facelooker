@@ -1,4 +1,4 @@
-from ipc_reader import IPCReader
+from .ipc_reader import IPCReader
 import dearpygui.dearpygui as dpg
 
 class Dashboard:

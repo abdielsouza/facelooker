@@ -8,7 +8,7 @@ import tomllib
 from .models import FaceMotionData
 from scipy.spatial.transform import Rotation
 from concurrent.futures import ThreadPoolExecutor
-from metrics.ipc_client import IPCClient
+from .metrics.ipc_client import IPCClient
 
 BaseOptions = mp.tasks.BaseOptions
 FaceLandmarker = mp.tasks.vision.FaceLandmarker
@@ -18,12 +18,13 @@ PoseLandmarkerOptions = mp.tasks.vision.PoseLandmarkerOptions
 VisionRunningMode = mp.tasks.vision.RunningMode
 
 class Facelooker:
-    def __init__(self, camera_index: int | str = 0, collect_stats=False, config_path=None, show_window=False):
+    def __init__(self, camera_index: int | str = 0, collect_stats=False, config_path=None, show_window=False, send_metrics=False):
         self.camera_index = camera_index
         self.queue: Queue[FaceMotionData] = Queue(maxsize=100)  # Limit queue size
         self.running = False
         self.thread = None
         self.show_window = show_window
+        self.send_metrics = send_metrics
 
         self.face_landmarker_options = FaceLandmarkerOptions(
             base_options=BaseOptions(model_asset_path='data/face_landmarker.task'),
@@ -226,7 +227,7 @@ class Facelooker:
         euler_angles = rotation_matrix.as_euler('xyz', degrees=True)
         _, yaw, pitch = euler_angles
 
-        IPCClient.send_update(yaw=yaw, pitch=pitch)
+        if self.send_metrics: IPCClient.send_update(yaw=yaw, pitch=pitch)
         
         # Extract angle thresholds
         left_yaw_threshold = -self.config["angles"]["left_yaw_angle"]
@@ -250,7 +251,7 @@ class Facelooker:
         else:
             v_position = None
 
-        IPCClient.send_update(face_pose=f"h({h_position or "unknown"}) v({v_position or "unknown"})")
+        if self.send_metrics: IPCClient.send_update(face_pose=f"h({h_position or "unknown"}) v({v_position or "unknown"})")
         
         # Combine positions intelligently
         if h_position is None and v_position is None:
