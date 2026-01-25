@@ -8,6 +8,7 @@ import tomllib
 from .models import FaceMotionData
 from scipy.spatial.transform import Rotation
 from concurrent.futures import ThreadPoolExecutor
+from .metrics.ipc_client import IPCClient
 
 BaseOptions = mp.tasks.BaseOptions
 FaceLandmarker = mp.tasks.vision.FaceLandmarker
@@ -64,10 +65,10 @@ class Facelooker:
                 'downside_pitch_threshold': 5.0,
             },
             'angles': {
-                'left_yaw_angle': 45.0,
-                'right_yaw_angle': 45.0,
-                'up_pitch_angle': 45.0,
-                'down_pitch_angle': 45.0,
+                'left_yaw_angle': 27.0,
+                'right_yaw_angle': 27.0,
+                'up_pitch_angle': 2.0,
+                'down_pitch_angle': 2.0,
             },
             'custom_events': {},
         }
@@ -166,7 +167,7 @@ class Facelooker:
                         movements, metadata = detect_face_motions_future.result()
                         position = detect_face_pose_future.result()
 
-                        motion_data = FaceMotionData(position=position, motions=list(movements), metadata=metadata)
+                        motion_data = FaceMotionData(position=position or "unknown", motions=list(movements), metadata=metadata)
                         self.queue.put(motion_data)
 
             # Show window with landmarks if enabled
@@ -217,44 +218,49 @@ class Facelooker:
         return movements, metadata
     
     def _detect_face_pose(self, facial_transformation_matrix):
+        """
+        Detect face pose based on rotation matrix.
+        Returns: "straight", directional ("left", "right", "up", "down"), or compound ("left_up", etc.)
+        """
         rotation_matrix = Rotation.from_matrix(facial_transformation_matrix[:3, :3])
         euler_angles = rotation_matrix.as_euler('xyz', degrees=True)
         _, yaw, pitch = euler_angles
 
-        if yaw <= -(self.config["angles"]["left_yaw_angle"]):
-            if pitch >= self.config["angles"]["up_pitch_angle"]:
-                return "left_up"
-            elif pitch <= -(self.config["angles"]["down_pitch_angle"]):
-                return "left_down"
-            else:
-                return "left"
-            
-        elif yaw >= self.config["angles"]["right_yaw_angle"]:
-            if pitch >= self.config["angles"]["up_pitch_angle"]:
-                return "right_up"
-            elif pitch <= -(self.config["angles"]["down_pitch_angle"]):
-                return "right_down"
-            else:
-                return "right"
+        IPCClient.send_update(yaw=yaw, pitch=pitch)
         
-        elif pitch >= self.config["angles"]["up_pitch_angle"]:
-            if yaw <= -(self.config["angles"]["left_yaw_angle"]):
-                return "left_up"
-            elif yaw >= self.config["angles"]["right_yaw_angle"]:
-                return "right_up"
-            else:
-                return "up"
+        # Extract angle thresholds
+        left_yaw_threshold = -self.config["angles"]["left_yaw_angle"]
+        right_yaw_threshold = self.config["angles"]["right_yaw_angle"]
+        up_pitch_threshold = self.config["angles"]["up_pitch_angle"]
+        down_pitch_threshold = -self.config["angles"]["down_pitch_angle"]
         
-        elif pitch <= -(self.config["angles"]["down_pitch_angle"]):
-            if yaw <= -(self.config["angles"]["left_yaw_angle"]):
-                return "left_down"
-            elif yaw >= self.config["angles"]["right_yaw_angle"]:
-                return "right_down"
-            else:
-                return "down"
-        
+        # Determine horizontal position (yaw)
+        if yaw <= left_yaw_threshold:
+            h_position = "left"
+        elif yaw >= right_yaw_threshold:
+            h_position = "right"
         else:
+            h_position = None
+        
+        # Determine vertical position (pitch)
+        if pitch >= up_pitch_threshold:
+            v_position = "up"
+        elif pitch <= down_pitch_threshold:
+            v_position = "down"
+        else:
+            v_position = None
+
+        IPCClient.send_update(face_pose=f"h({h_position or "unknown"}) v({v_position or "unknown"})")
+        
+        # Combine positions intelligently
+        if h_position is None and v_position is None:
             return "straight"
+        elif h_position is None:
+            return v_position
+        elif v_position is None:
+            return h_position
+        else:
+            return f"{h_position}_{v_position}"
 
     def _eye_aspect_ratio(self, eye_points):
         # Calculate eye aspect ratio

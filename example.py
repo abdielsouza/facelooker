@@ -23,7 +23,6 @@ def main():
     fl = Facelooker(
         camera_index=0,
         collect_stats=False,
-        config_path='custom_config.toml',
         show_window=False,
     )
 
