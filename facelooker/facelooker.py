@@ -8,7 +8,7 @@ import tomllib
 from .models import FaceMotionData
 from scipy.spatial.transform import Rotation
 from concurrent.futures import ThreadPoolExecutor
-from .metrics.ipc_client import IPCClient
+from metrics.ipc_client import IPCClient
 
 BaseOptions = mp.tasks.BaseOptions
 FaceLandmarker = mp.tasks.vision.FaceLandmarker
